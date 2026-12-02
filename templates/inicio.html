@@ -1,6 +1,5 @@
 {% extends "base.html" %}
 {% load static %}
-
 {% block menu %}
 {% endblock menu %}
 
@@ -31,25 +30,13 @@
         <div class="card shadow-lg border-0 rounded-4 overflow-hidden">
           <div class="card-body p-4">
             <div class="text-center mb-3">
-              <h5 class="fw-bold mb-0" style="color: #080b1b;">
-                <i class="fas fa-search me-2"></i>Buscar Livros no Acervo
-              </h5>
+              <h5 class="fw-bold mb-0" style="color: #080b1b;"><i class="fas fa-search me-2"></i>Buscar Livros no Acervo</h5>
               <p class="text-muted mb-0">Pesquise por título, autor ou editora</p>
             </div>
-            
             <form method="GET" action="{% url 'inicio' %}" id="searchForm" class="needs-validation" novalidate>
               <div class="input-group input-group-lg shadow-sm">
-                <input id="input-busca" type="text" 
-                      class="form-control border-0 rounded-start-4" 
-                      name="q" 
-                      placeholder="Buscar por t&#237;tulo, autor ou editora..." 
-                      value="{{ request.GET.q|default:'' }}"
-                      aria-label="Buscar livros">
-                <button class="btn rounded-end-4 border-0 shadow-sm fw-bold" 
-                        type="submit"
-                        style="background-color: #f3843e; color: white; width: 120px;">
-                  <i class="fas fa-search me-2"></i>Buscar
-                </button>
+                <input id="input-busca" type="text" class="form-control border-0 rounded-start-4" name="q" placeholder="Buscar por título, autor ou editora..." value="{{ filtros.q|default:'' }}" aria-label="Buscar livros" autocomplete="off">
+                <button class="btn rounded-end-4 border-0 shadow-sm fw-bold" type="submit" style="background-color: #f3843e; color: white; width: 120px;"><i class="fas fa-search me-2"></i>Buscar</button>
               </div>
             </form>
             <div class="row g-3 mt-3 align-items-end">
@@ -360,9 +347,9 @@
   <!-- seu_template.html -->
   <div class="row">
       {% for livro in livros %}
-          <div class="col-md-6 mb-4">
-            {% include 'partials/_card_livro.html' %} 
-          </div>
+        <div id="container-livros">
+          {% include "partials/_livros_grid.html" with livros_paginados=livros %}
+        </div>
       {% empty %}
           <p>Nenhum livro encontrado.</p>
       {% endfor %}
