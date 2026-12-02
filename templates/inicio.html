@@ -16,7 +16,7 @@
             <p class="text-white-50 mb-0">Explore nosso catálogo de livros</p>
           </div>
           <div class="text-end">
-            <span class="badge bg-light text-dark py-2 px-3">
+            <span id="livros-count" class="badge bg-light text-dark py-2 px-3">
               <i class="fas fa-book me-1"></i>
               {{ livros_paginados.paginator.count }} livro(s) encontrado(s)
             </span>
@@ -39,10 +39,10 @@
             
             <form method="GET" action="{% url 'inicio' %}" id="searchForm" class="needs-validation" novalidate>
               <div class="input-group input-group-lg shadow-sm">
-                <input type="text" 
+                <input id="input-busca" type="text" 
                       class="form-control border-0 rounded-start-4" 
                       name="q" 
-                      placeholder="Digite título, autor, editora..." 
+                      placeholder="Buscar por t&#237;tulo, autor ou editora..." 
                       value="{{ request.GET.q|default:'' }}"
                       aria-label="Buscar livros">
                 <button class="btn rounded-end-4 border-0 shadow-sm fw-bold" 
@@ -52,6 +52,24 @@
                 </button>
               </div>
             </form>
+            <div class="row g-3 mt-3 align-items-end">
+              <div class="col-md-4">
+                <label for="filtro-genero" class="form-label">Gênero</label>
+                <select id="filtro-genero" class="form-select">
+                  <option value="">Todos os gêneros</option>
+                  {% for codigo, nome in generos %}<option value="{{ codigo }}" {% if filtros.genero == codigo %}selected{% endif %}>{{ nome }}</option>{% endfor %}
+                </select>
+              </div>
+              <div class="col-md-4">
+                <label for="filtro-disponibilidade" class="form-label">Status</label>
+                <select id="filtro-disponibilidade" class="form-select">
+                  <option value="">Todos</option>
+                  <option value="disponivel" {% if filtros.disponibilidade == 'disponivel' %}selected{% endif %}>Disponíveis</option>
+                  <option value="emprestado" {% if filtros.disponibilidade == 'emprestado' %}selected{% endif %}>Emprestados</option>
+                </select>
+              </div>
+              <div class="col-md-4"><button id="btn-limpar-filtros" type="button" class="btn btn-outline-secondary w-100">Limpar filtros</button></div>
+            </div>
           </div>
         </div>
       </div>
@@ -76,19 +94,21 @@
       </div>
     </div>
 
+    <div id="livros-container">
     <!-- Grid View -->
-    <div id="gridView" class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
+    <div id="gridView">
+    <div id="livros-grid-row" class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
       {% for livro in livros_paginados %}
-      <div class="col">
+      <div class="col" id="card-livro-{{ livro.id }}" data-card-livro-id="{{ livro.id }}">
         <div class="card shadow-lg border-0 rounded-4 overflow-hidden h-100 hover-lift">
           <div class="book-status position-absolute top-0 end-0 m-3 z-2">
-            {% if livro.disponivel %}
-            <span class="badge bg-success rounded-pill py-2 px-3 shadow-sm">
+            {% if livro.esta_disponivel %}
+            <span id="badge-livro-{{ livro.id }}" class="badge bg-success rounded-pill py-2 px-3 shadow-sm">
               <i class="fas fa-check-circle me-1"></i>Disponível
             </span>
             {% else %}
-            <span class="badge bg-danger rounded-pill py-2 px-3 shadow-sm">
-              <i class="fas fa-times-circle me-1"></i>Indisponível
+            <span id="badge-livro-{{ livro.id }}" class="badge bg-danger rounded-pill py-2 px-3 shadow-sm">
+              <i class="fas fa-times-circle me-1"></i>Emprestado
             </span>
             {% endif %}
           </div>
@@ -154,14 +174,24 @@
           
           <div class="card-footer bg-transparent border-0 pt-0">
             <div class="d-grid">
+              {% if livro.esta_disponivel and user.is_authenticated %}
+              <button type="button" class="btn btn-primary rounded-pill fw-bold mb-2 btn-emprestar" data-livro-id="{{ livro.id }}">Emprestar</button>
+              {% elif not livro.esta_disponivel and livro.id in livros_devoluiveis_ids %}
+              <button type="button" class="btn btn-warning rounded-pill fw-bold mb-2 btn-devolver" data-livro-id="{{ livro.id }}">Devolver</button>
+              {% endif %}
               <button type="button" 
-                      class="btn btn-lg rounded-pill fw-bold border-0 shadow-sm detalhar-livro" 
-                      data-bs-toggle="modal" 
-                      data-bs-target="#modal-livro" 
+                      class="btn btn-sm rounded-pill fw-bold border-0 shadow-sm btn-detalhes" 
+                      data-livro-id="{{ livro.id }}"
                       data-url="{% url 'ajax_detalhar_livro' livro.id %}"
                       style="background-color: #FF914D; color: white;">
                 <i class="fas fa-info-circle me-2"></i>Ver Detalhes
               </button>
+              {% if user.is_staff or user.is_superuser or perms.biblioteca_virtual.change_livro %}
+              <button type="button" class="btn btn-sm btn-outline-primary rounded-pill mt-2 btn-editar-livro" data-livro-id="{{ livro.id }}">Editar</button>
+              {% endif %}
+              {% if user.is_staff or user.is_superuser or perms.biblioteca_virtual.delete_livro %}
+              <button type="button" class="btn btn-sm btn-outline-danger rounded-pill mt-2 btn-excluir-livro" data-livro-id="{{ livro.id }}" data-livro-titulo="{{ livro.titulo }}">Excluir</button>
+              {% endif %}
             </div>
           </div>
         </div>
@@ -177,6 +207,13 @@
         </div>
       </div>
       {% endfor %}
+    </div>
+    </div>
+    <div class="text-center mt-4">
+      <p id="contador-livros" class="text-white-50 small mb-3">Exibindo {{ exibindo }} de {{ total_encontrados }} livros</p>
+      <button id="btn-carregar-mais" type="button" class="btn btn-outline-primary px-4 {% if not has_next %}d-none{% endif %}" data-next-page="{{ next_page }}">
+        <span class="texto-carregar-mais">Carregar mais livros</span>
+      </button>
     </div>
 
     <!-- List View -->
@@ -199,7 +236,7 @@
                 </thead>
                 <tbody>
                   {% for livro in livros_paginados %}
-                  <tr class="hover-lift">
+                  <tr id="card-livro-lista-{{ livro.id }}" data-card-livro-id="{{ livro.id }}" class="hover-lift">
                     <td class="ps-4">
                       <div class="d-flex align-items-center">
                         {% if livro.capa %}
@@ -232,19 +269,29 @@
                     <td><span class="badge bg-light text-dark">{{ livro.get_genero_display }}</span></td>
                     <td><span class="fw-medium">{{ livro.publicacao|default:"-" }}</span></td>
                     <td class="text-center">
-                      {% if livro.disponivel %}
-                      <span class="badge bg-success rounded-pill py-2 px-3"><i class="fas fa-check-circle me-1"></i>Disponível</span>
+                      {% if livro.esta_disponivel %}
+                      <span id="badge-livro-{{ livro.id }}" class="badge bg-success rounded-pill py-2 px-3"><i class="fas fa-check-circle me-1"></i>Disponível</span>
                       {% else %}
-                      <span class="badge bg-danger rounded-pill py-2 px-3"><i class="fas fa-times-circle me-1"></i>Indisponível</span>
+                      <span id="badge-livro-{{ livro.id }}" class="badge bg-danger rounded-pill py-2 px-3"><i class="fas fa-times-circle me-1"></i>Emprestado</span>
                       {% endif %}
                     </td>
                     <td class="text-end pe-4">
-                      <button type="button" class="btn btn-sm fw-bold rounded-pill detalhar-livro" 
-                              data-bs-toggle="modal" data-bs-target="#modal-livro" 
+                      {% if livro.esta_disponivel and user.is_authenticated %}
+                      <button type="button" class="btn btn-sm btn-primary rounded-pill btn-emprestar" data-livro-id="{{ livro.id }}">Emprestar</button>
+                      {% elif not livro.esta_disponivel and livro.id in livros_devoluiveis_ids %}
+                      <button type="button" class="btn btn-sm btn-warning rounded-pill btn-devolver" data-livro-id="{{ livro.id }}">Devolver</button>
+                      {% endif %}
+                      <button type="button" class="btn btn-sm fw-bold rounded-pill btn-detalhes" data-livro-id="{{ livro.id }}" 
                               data-url="{% url 'ajax_detalhar_livro' livro.id %}"
                               style="background-color: #FF914D; color: white; padding: 0.5rem 1.5rem;">
                         <i class="fas fa-eye me-1"></i>Detalhes
                       </button>
+                      {% if user.is_staff or user.is_superuser or perms.biblioteca_virtual.change_livro %}
+                      <button type="button" class="btn btn-sm btn-outline-primary rounded-pill btn-editar-livro" data-livro-id="{{ livro.id }}">Editar</button>
+                      {% endif %}
+                      {% if user.is_staff or user.is_superuser or perms.biblioteca_virtual.delete_livro %}
+                      <button type="button" class="btn btn-sm btn-outline-danger rounded-pill btn-excluir-livro" data-livro-id="{{ livro.id }}" data-livro-titulo="{{ livro.titulo }}">Excluir</button>
+                      {% endif %}
                     </td>
                   </tr>
                   {% endfor %}
@@ -258,7 +305,7 @@
 
     <!-- Pagination -->
     {% if livros_paginados.paginator.num_pages > 1 %}
-    <div class="row mt-5">
+    <div class="row mt-5 d-none">
       <div class="col-12">
         <nav aria-label="Navegação de página">
           <ul class="pagination justify-content-center">
@@ -308,6 +355,7 @@
       </div>
     </div>
     {% endif %}
+    </div>
   </div>
   <!-- seu_template.html -->
   <div class="row">
@@ -319,9 +367,105 @@
           <p>Nenhum livro encontrado.</p>
       {% endfor %}
   </div>
+
+  <div class="modal fade" id="modalDetalhesLivro" tabindex="-1" aria-labelledby="modal-livro-titulo" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content rounded-4 border-0">
+        <div class="modal-header">
+          <h5 class="modal-title fw-bold" id="modal-livro-titulo">Detalhes do livro</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+        </div>
+        <div class="modal-body">
+          <div id="modal-detalhes-loading" class="text-center py-5">
+            <div class="spinner-border text-primary" role="status"><span class="visually-hidden">Carregando...</span></div>
+            <p class="text-muted mt-3 mb-0">Carregando detalhes do livro...</p>
+          </div>
+          <div id="modal-detalhes-conteudo" class="row g-4 d-none">
+            <div class="col-md-4 text-center">
+              <img id="modal-livro-capa" class="img-fluid rounded shadow-sm d-none" alt="Capa do livro">
+              <div id="modal-livro-sem-capa" class="border rounded bg-light p-5 text-muted">Sem imagem</div>
+            </div>
+            <div class="col-md-8">
+              <p class="mb-2"><strong>Autor:</strong> <span id="modal-livro-autor"></span></p>
+              <p class="mb-2"><strong>Editora(s):</strong> <span id="modal-livro-editoras"></span></p>
+              <p class="mb-2"><strong>Gênero:</strong> <span id="modal-livro-genero"></span></p>
+              <p class="mb-2"><strong>Ano:</strong> <span id="modal-livro-ano"></span></p>
+              <p class="mb-2"><strong>ISBN:</strong> <span id="modal-livro-isbn"></span></p>
+              <p class="mb-2"><strong>Classificação:</strong> <span id="modal-livro-classificacao"></span></p>
+              <p class="mb-2"><strong>Exemplares:</strong> <span id="modal-livro-quantidade"></span></p>
+              <p class="mb-1"><strong>Status:</strong> <span id="modal-livro-status" class="badge"></span></p>
+              <hr>
+              <h6 class="fw-bold">Sinopse</h6>
+              <p id="modal-livro-sinopse" class="text-muted mb-0" style="white-space: pre-line;"></p>
+            </div>
+          </div>
+          <div id="modal-detalhes-erro" class="alert alert-danger d-none mb-0">Não foi possível carregar os detalhes deste livro.</div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Fechar</button>
+          <button type="button" id="modal-btn-acao" class="btn d-none" data-livro-id=""></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal fade" id="modalEditarLivro" tabindex="-1" aria-labelledby="modal-editar-titulo" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+      <div class="modal-content rounded-4 border-0">
+        <form id="formEditarLivro" enctype="multipart/form-data">
+          <div class="modal-header">
+            <h5 class="modal-title fw-bold" id="modal-editar-titulo">Editar livro</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+          </div>
+          <div class="modal-body">
+            <div id="editar-livro-erro" class="alert alert-danger d-none"></div>
+            <div class="row g-3">
+              <div class="col-md-8"><label for="editar-titulo" class="form-label">Título</label><input id="editar-titulo" name="titulo" class="form-control" maxlength="150" required></div>
+              <div class="col-md-4"><label for="editar-isbn" class="form-label">ISBN</label><input id="editar-isbn" name="isbn" class="form-control" maxlength="13" required></div>
+              <div class="col-md-6"><label for="editar-autor" class="form-label">Autor(es)</label><input id="editar-autor" name="autor" class="form-control" maxlength="100" required></div>
+              <div class="col-md-6"><label for="editar-editora" class="form-label">Editora(s)</label><select id="editar-editora" name="editora" class="form-select" multiple>{% for editora in editoras %}<option value="{{ editora.id }}">{{ editora.editora }}</option>{% endfor %}</select><small class="text-muted">Use Ctrl ou Command para selecionar várias editoras.</small></div>
+              <div class="col-md-4"><label for="editar-genero" class="form-label">Gênero</label><select id="editar-genero" name="genero" class="form-select" required>{% for codigo, nome in generos %}<option value="{{ codigo }}">{{ nome }}</option>{% endfor %}</select></div>
+              <div class="col-md-4"><label for="editar-classificacao" class="form-label">Classificação</label><select id="editar-classificacao" name="classificacao" class="form-select" required>{% for codigo, nome in classificacoes %}<option value="{{ codigo }}">{{ nome }}</option>{% endfor %}</select></div>
+              <div class="col-md-2"><label for="editar-publicacao" class="form-label">Ano</label><input id="editar-publicacao" name="publicacao" type="number" min="1000" max="{{ ano_maximo }}" class="form-control"></div>
+              <div class="col-md-2"><label for="editar-quantidade" class="form-label">Exemplares</label><input id="editar-quantidade" name="quantidade" type="number" min="1" class="form-control" required></div>
+              <div class="col-12"><label for="editar-sinopse" class="form-label">Sinopse</label><textarea id="editar-sinopse" name="sinopse" rows="4" maxlength="4000" class="form-control"></textarea></div>
+              <div class="col-12"><label for="editar-capa" class="form-label">Capa (opcional)</label><input id="editar-capa" name="capa" type="file" accept="image/*" class="form-control"><small id="editar-capa-atual" class="text-muted"></small></div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+            <button type="submit" id="btn-salvar-livro" class="btn btn-primary">Salvar Alterações</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal fade" id="modalExcluirLivro" tabindex="-1" aria-labelledby="modal-excluir-titulo" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content rounded-4 border-0">
+        <div class="modal-header"><h5 id="modal-excluir-titulo" class="modal-title fw-bold">Excluir livro?</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button></div>
+        <div class="modal-body">
+          <p>Confirma a exclusão de <strong id="excluir-livro-nome"></strong>?</p>
+          <div id="excluir-livro-erro" class="alert alert-danger d-none mb-0"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button type="button" id="btn-confirmar-exclusao" class="btn btn-danger">Confirmar Exclusão</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="toast-container position-fixed bottom-0 end-0 p-3" style="z-index: 1090;">
+    <div id="livro-admin-toast" class="toast align-items-center text-bg-success border-0" role="status" aria-live="polite" aria-atomic="true">
+      <div class="d-flex"><div id="livro-admin-toast-text" class="toast-body">Livro atualizado.</div><button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Fechar"></button></div>
+    </div>
+  </div>
 </section>
 
 <style>
+  [data-card-livro-id] { transition: opacity 0.3s ease; }
+  [data-card-livro-id].ajax-removing { opacity: 0; }
   .hover-lift {
     transition: transform 0.3s ease, box-shadow 0.3s ease;
   }
@@ -380,11 +524,11 @@
   document.addEventListener('DOMContentLoaded', function() {
     const gridViewBtn = document.getElementById('gridViewBtn');
     const listViewBtn = document.getElementById('listViewBtn');
-    const gridView = document.getElementById('gridView');
-    const listView = document.getElementById('listView');
-    
     // Persistência de preferências de visualização (Grid/List) via localStorage
     function setView(viewMode) {
+      const gridView = document.getElementById('gridView');
+      const listView = document.getElementById('listView');
+      if (!gridView || !listView) return;
       if (viewMode === 'list') {
         gridView.classList.add('d-none');
         listView.classList.remove('d-none');
@@ -406,17 +550,321 @@
     gridViewBtn.addEventListener('click', () => setView('grid'));
     listViewBtn.addEventListener('click', () => setView('list'));
 
-    // Efeito Visual de Loading na Busca
     const searchForm = document.getElementById('searchForm');
-    if (searchForm) {
-      searchForm.addEventListener('submit', function() {
-        const submitBtn = this.querySelector('button[type="submit"]');
-        if (submitBtn) {
-          submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i>Buscando...';
-          submitBtn.disabled = true;
-        }
-      });
-    }
+    if (searchForm) searchForm.addEventListener('submit', (event) => event.preventDefault());
   });
 </script>
 {% endblock content %}
+
+{% block scripts %}
+{{ block.super }}
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const inputBusca = document.getElementById('input-busca');
+  const filtroGenero = document.getElementById('filtro-genero');
+  const filtroDisponibilidade = document.getElementById('filtro-disponibilidade');
+  const container = document.getElementById('livros-container');
+  let debounceBusca;
+
+  const botaoCarregarMais = document.getElementById('btn-carregar-mais');
+
+  async function atualizarLivros(page = 1, append = false) {
+    const parametros = new URLSearchParams({
+      q: inputBusca.value.trim(),
+      genero: filtroGenero.value,
+      disponibilidade: filtroDisponibilidade.value,
+      page: String(page),
+      append: append ? '1' : '0'
+    });
+    container.setAttribute('aria-busy', 'true');
+    try {
+      const resposta = await fetch(`/ajax/filtrar-livros/?${parametros}`, {
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+      });
+      if (!resposta.ok) throw new Error('Falha ao carregar os livros.');
+      const dados = await resposta.json();
+      const linhaGrade = container.querySelector('#livros-grid-row');
+      const corpoLista = container.querySelector('#listView tbody');
+      if (append) {
+        linhaGrade.insertAdjacentHTML('beforeend', dados.html);
+        corpoLista.insertAdjacentHTML('beforeend', dados.html_lista);
+      } else {
+        linhaGrade.innerHTML = dados.html;
+        corpoLista.innerHTML = dados.html_lista;
+      }
+      document.getElementById('livros-count').innerHTML = `<i class="fas fa-book me-1"></i>${dados.total_encontrados} livro(s) encontrado(s)`;
+      const exibidos = linhaGrade.querySelectorAll('[data-card-livro-id]').length;
+      document.getElementById('contador-livros').textContent = `Exibindo ${exibidos} de ${dados.total_encontrados} livros`;
+      if (dados.has_next) {
+        botaoCarregarMais.dataset.nextPage = dados.next_page;
+        botaoCarregarMais.classList.remove('d-none');
+      } else {
+        botaoCarregarMais.classList.add('d-none');
+        botaoCarregarMais.dataset.nextPage = '';
+      }
+      const modo = localStorage.getItem('preferredBookView') || 'grid';
+      container.querySelector('#gridView').classList.toggle('d-none', modo === 'list');
+      container.querySelector('#listView').classList.toggle('d-none', modo !== 'list');
+      return true;
+    } catch (erro) {
+      alert('Não foi possível atualizar a lista de livros.');
+    } finally {
+      container.removeAttribute('aria-busy');
+    }
+  }
+  window.atualizarListaLivros = () => atualizarLivros(1, false);
+
+  botaoCarregarMais.addEventListener('click', async () => {
+    const pagina = Number(botaoCarregarMais.dataset.nextPage);
+    if (!pagina || botaoCarregarMais.disabled) return;
+    const texto = botaoCarregarMais.innerHTML;
+    botaoCarregarMais.disabled = true;
+    botaoCarregarMais.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Carregando...';
+    await atualizarLivros(pagina, true);
+    botaoCarregarMais.disabled = false;
+    botaoCarregarMais.innerHTML = texto;
+  });
+
+  inputBusca.addEventListener('input', () => {
+    clearTimeout(debounceBusca);
+    debounceBusca = setTimeout(() => atualizarLivros(1, false), 300);
+  });
+  filtroGenero.addEventListener('change', () => {
+    clearTimeout(debounceBusca);
+    atualizarLivros(1, false);
+  });
+  filtroDisponibilidade.addEventListener('change', () => {
+    clearTimeout(debounceBusca);
+    atualizarLivros(1, false);
+  });
+  document.getElementById('btn-limpar-filtros').addEventListener('click', () => {
+    inputBusca.value = '';
+    filtroGenero.value = '';
+    filtroDisponibilidade.value = '';
+    clearTimeout(debounceBusca);
+    atualizarLivros(1, false);
+  });
+
+  document.addEventListener('click', (event) => {
+    const linkPagina = event.target.closest('.filtro-pagina');
+    if (!linkPagina) return;
+    event.preventDefault();
+    atualizarLivros(linkPagina.dataset.page);
+  });
+});
+
+document.addEventListener('click', async (e) => {
+  const botaoEditar = e.target.closest('.btn-editar-livro');
+  if (botaoEditar) {
+    const livroId = botaoEditar.dataset.livroId;
+    const elementoModal = document.getElementById('modalEditarLivro');
+    const modal = bootstrap.Modal.getOrCreateInstance(elementoModal);
+    const form = document.getElementById('formEditarLivro');
+    const erro = document.getElementById('editar-livro-erro');
+    erro.classList.add('d-none');
+    form.reset();
+    form.dataset.livroId = livroId;
+    document.getElementById('editar-capa-atual').textContent = '';
+    modal.show();
+    try {
+      const resposta = await fetch(`/ajax/editar/${livroId}/`, {
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+      });
+      const dados = await resposta.json();
+      if (!resposta.ok) throw new Error(dados.erro || 'Não foi possível carregar o livro.');
+      ['titulo', 'autor', 'isbn', 'publicacao', 'classificacao', 'genero', 'sinopse', 'quantidade'].forEach((campo) => {
+        form.elements[campo].value = dados[campo] ?? '';
+      });
+      const editorasSelecionadas = new Set(dados.editoras.map(String));
+      Array.from(form.elements.editora.options).forEach((option) => {
+        option.selected = editorasSelecionadas.has(option.value);
+      });
+      document.getElementById('editar-capa-atual').textContent = dados.capa
+        ? 'A capa atual será mantida se nenhum novo arquivo for selecionado.'
+        : 'Nenhuma capa cadastrada.';
+    } catch (falha) {
+      erro.textContent = falha.message;
+      erro.classList.remove('d-none');
+    }
+    return;
+  }
+
+  const botaoExcluir = e.target.closest('.btn-excluir-livro');
+  if (botaoExcluir) {
+    const modalElement = document.getElementById('modalExcluirLivro');
+    document.getElementById('btn-confirmar-exclusao').dataset.livroId = botaoExcluir.dataset.livroId;
+    document.getElementById('excluir-livro-nome').textContent = botaoExcluir.dataset.livroTitulo;
+    document.getElementById('excluir-livro-erro').classList.add('d-none');
+    bootstrap.Modal.getOrCreateInstance(modalElement).show();
+    return;
+  }
+
+  const botaoDetalhes = e.target.closest('.btn-detalhes');
+  if (botaoDetalhes) {
+    const livroId = botaoDetalhes.dataset.livroId;
+    const modalElement = document.getElementById('modalDetalhesLivro');
+    const modal = bootstrap.Modal.getOrCreateInstance(modalElement);
+    const loading = document.getElementById('modal-detalhes-loading');
+    const conteudo = document.getElementById('modal-detalhes-conteudo');
+    const erroDetalhes = document.getElementById('modal-detalhes-erro');
+    const acao = document.getElementById('modal-btn-acao');
+    document.getElementById('modal-livro-titulo').textContent = 'Carregando detalhes...';
+    loading.classList.remove('d-none');
+    conteudo.classList.add('d-none');
+    erroDetalhes.classList.add('d-none');
+    acao.className = 'btn d-none';
+    acao.dataset.livroId = '';
+    modal.show();
+    try {
+      const resposta = await fetch(`/ajax/detalhes/${livroId}/`, {
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+      });
+      if (!resposta.ok) throw new Error('Falha ao carregar detalhes.');
+      const livro = await resposta.json();
+      document.getElementById('modal-livro-titulo').textContent = livro.titulo;
+      document.getElementById('modal-livro-autor').textContent = livro.autor;
+      document.getElementById('modal-livro-editoras').textContent = livro.editoras;
+      document.getElementById('modal-livro-genero').textContent = livro.genero;
+      document.getElementById('modal-livro-ano').textContent = livro.ano || '-';
+      document.getElementById('modal-livro-isbn').textContent = livro.isbn || '-';
+      document.getElementById('modal-livro-classificacao').textContent = livro.classificacao;
+      document.getElementById('modal-livro-quantidade').textContent = livro.quantidade;
+      document.getElementById('modal-livro-sinopse').textContent = livro.sinopse;
+      const capa = document.getElementById('modal-livro-capa');
+      const semCapa = document.getElementById('modal-livro-sem-capa');
+      capa.classList.toggle('d-none', !livro.capa);
+      semCapa.classList.toggle('d-none', Boolean(livro.capa));
+      if (livro.capa) capa.src = livro.capa;
+      const status = document.getElementById('modal-livro-status');
+      status.textContent = livro.disponivel ? 'Disponível' : 'Emprestado';
+      status.classList.toggle('bg-success', livro.disponivel);
+      status.classList.toggle('bg-danger', !livro.disponivel);
+      acao.dataset.livroId = livro.id;
+      if (livro.disponivel) {
+        acao.className = 'btn btn-primary btn-emprestar';
+        acao.textContent = 'Emprestar';
+      } else if (livro.emprestado_pelo_usuario) {
+        acao.className = 'btn btn-warning btn-devolver';
+        acao.textContent = 'Devolver';
+      }
+      loading.classList.add('d-none');
+      conteudo.classList.remove('d-none');
+    } catch (erro) {
+      loading.classList.add('d-none');
+      erroDetalhes.classList.remove('d-none');
+    }
+    return;
+  }
+
+  const botao = e.target.closest('.btn-emprestar, .btn-devolver');
+  if (!botao) return;
+  const livroId = botao.dataset.livroId;
+  const devolver = botao.classList.contains('btn-devolver');
+  const csrfToken = document.cookie.split('; ').find((item) => item.startsWith('csrftoken='))?.split('=')[1];
+  botao.disabled = true;
+  try {
+    const resposta = await fetch(`/ajax/${devolver ? 'devolver' : 'emprestar'}/${livroId}/`, {
+      method: 'POST',
+      headers: { 'X-CSRFToken': csrfToken, 'X-Requested-With': 'XMLHttpRequest' }
+    });
+    const dados = await resposta.json();
+    if (resposta.ok && dados.sucesso) {
+      document.querySelectorAll(`#badge-livro-${livroId}`).forEach((badge) => {
+        badge.classList.toggle('bg-success', devolver);
+        badge.classList.toggle('bg-danger', !devolver);
+        badge.innerHTML = devolver
+          ? '<i class="fas fa-check-circle me-1"></i>Disponível'
+          : '<i class="fas fa-times-circle me-1"></i>Emprestado';
+      });
+      const statusModal = document.getElementById('modal-livro-status');
+      if (document.getElementById('modal-btn-acao').dataset.livroId === livroId) {
+        statusModal.textContent = devolver ? 'Disponível' : 'Emprestado';
+        statusModal.classList.toggle('bg-success', devolver);
+        statusModal.classList.toggle('bg-danger', !devolver);
+      }
+      document.querySelectorAll(`.btn-emprestar[data-livro-id="${livroId}"], .btn-devolver[data-livro-id="${livroId}"]`).forEach((button) => {
+        const novoBotao = button.cloneNode(true);
+        novoBotao.classList.remove('btn-emprestar', 'btn-devolver', 'btn-primary', 'btn-success', 'btn-warning');
+        novoBotao.classList.add('btn', 'btn-sm', devolver ? 'btn-primary' : 'btn-warning', devolver ? 'btn-emprestar' : 'btn-devolver');
+        novoBotao.textContent = devolver ? 'Emprestar' : 'Devolver';
+        novoBotao.disabled = false;
+        button.replaceWith(novoBotao);
+      });
+    } else {
+      botao.disabled = false;
+      alert(dados.erro || 'Não foi possível realizar o empréstimo.');
+    }
+  } catch (erro) {
+    botao.disabled = false;
+    alert('Erro de comunicação ao realizar o empréstimo.');
+  }
+});
+
+function obtenerCsrfToken() {
+  return document.cookie.split('; ').find((item) => item.startsWith('csrftoken='))?.split('=')[1];
+}
+
+function mostrarAvisoLivro(texto) {
+  document.getElementById('livro-admin-toast-text').textContent = texto;
+  bootstrap.Toast.getOrCreateInstance(document.getElementById('livro-admin-toast')).show();
+}
+
+document.getElementById('formEditarLivro').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const livroId = form.dataset.livroId;
+  const botaoSalvar = document.getElementById('btn-salvar-livro');
+  const erro = document.getElementById('editar-livro-erro');
+  erro.classList.add('d-none');
+  botaoSalvar.disabled = true;
+  try {
+    const resposta = await fetch(`/ajax/editar/${livroId}/`, {
+      method: 'POST',
+      headers: { 'X-CSRFToken': obtenerCsrfToken(), 'X-Requested-With': 'XMLHttpRequest' },
+      body: new FormData(form)
+    });
+    const dados = await resposta.json();
+    if (!resposta.ok || !dados.sucesso) {
+      const mensagens = Object.values(dados.erros || {}).flat().map((item) => item.message);
+      throw new Error(mensagens.join(' ') || dados.erro || 'Não foi possível salvar as alterações.');
+    }
+    bootstrap.Modal.getInstance(document.getElementById('modalEditarLivro')).hide();
+    mostrarAvisoLivro('Livro atualizado com sucesso.');
+    if (window.atualizarListaLivros) window.atualizarListaLivros();
+  } catch (falha) {
+    erro.textContent = falha.message;
+    erro.classList.remove('d-none');
+  } finally {
+    botaoSalvar.disabled = false;
+  }
+});
+
+document.getElementById('btn-confirmar-exclusao').addEventListener('click', async (event) => {
+  const botao = event.currentTarget;
+  const livroId = botao.dataset.livroId;
+  const erro = document.getElementById('excluir-livro-erro');
+  erro.classList.add('d-none');
+  botao.disabled = true;
+  try {
+    const resposta = await fetch(`/ajax/excluir/${livroId}/`, {
+      method: 'POST',
+      headers: { 'X-CSRFToken': obtenerCsrfToken(), 'X-Requested-With': 'XMLHttpRequest' }
+    });
+    const dados = await resposta.json();
+    if (!resposta.ok || !dados.sucesso) throw new Error(dados.erro || 'Não foi possível excluir o livro.');
+    bootstrap.Modal.getInstance(document.getElementById('modalExcluirLivro')).hide();
+    document.querySelectorAll(`[data-card-livro-id="${livroId}"]`).forEach((card) => card.classList.add('ajax-removing'));
+    mostrarAvisoLivro('Livro excluído com sucesso.');
+    setTimeout(() => {
+      document.querySelectorAll(`[data-card-livro-id="${livroId}"]`).forEach((card) => card.remove());
+      if (window.atualizarListaLivros) window.atualizarListaLivros();
+    }, 300);
+  } catch (falha) {
+    erro.textContent = falha.message;
+    erro.classList.remove('d-none');
+  } finally {
+    botao.disabled = false;
+  }
+});
+</script>
+{% endblock scripts %}

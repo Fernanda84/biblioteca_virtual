@@ -89,20 +89,27 @@ class Livro(models.Model):
     def __str__(self):
         return self.titulo
     
+    @property
     def esta_disponivel(self):
-        """Verifica se o livro está disponível para empréstimo"""
-        emprestimos_ativos = self.emprestimo_set.filter(devolvido=False).count()
-        return emprestimos_ativos < self.quantidade
+        """Retorna True quando não há empréstimo ativo vinculado ao livro."""
+        emprestimos = Emprestimo.objects.filter(devolvido=False)
+        campos = {campo.name for campo in Emprestimo._meta.get_fields()}
+        if "livro" in campos:
+            emprestimos = emprestimos.filter(livro=self)
+        elif "livros" in campos:
+            emprestimos = emprestimos.filter(livros=self)
+        else:
+            return True
+        return not emprestimos.exists()
     
     @property
     def disponibilidade(self):
         """Retorna a disponibilidade como string"""
-        return "Disponível" if self.esta_disponivel() else "Indisponível"
+        return "Disponível" if self.esta_disponivel else "Indisponível"
     
     def get_quantidade_disponivel(self):
         """Retorna quantas cópias estão disponíveis"""
-        emprestimos_ativos = self.emprestimo_set.filter(devolvido=False).count()
-        return max(0, self.quantidade - emprestimos_ativos)
+        return 1 if self.esta_disponivel else 0
     
     @property
     def editoras_str(self):
@@ -111,7 +118,7 @@ class Livro(models.Model):
     
 class Emprestimo(models.Model):
     usuario = models.ForeignKey(Usuario, on_delete=models.CASCADE, verbose_name="Usuário")
-    livro = models.ForeignKey(Livro, on_delete=models.CASCADE, verbose_name="Livro") # <-- Correção
+    livro = models.ForeignKey(Livro, on_delete=models.CASCADE, null=True, blank=True)
     data = models.DateField(auto_now_add=True, verbose_name="Data do Empréstimo")
     data_devolucao = models.DateField(blank=True, null=True, verbose_name="Data Prevista de Devolução")
     devolvido = models.BooleanField(default=False, verbose_name="Devolvido?")
@@ -129,7 +136,7 @@ class Emprestimo(models.Model):
         if not self.data_devolucao:
             self.data_devolucao = date.today() + timedelta(days=15)
             
-        if not self.pk and not self.livro.esta_disponivel():
+        if not self.pk and not self.livro.esta_disponivel:
             raise forms.ValidationError(f'Não há cópias disponíveis do livro "{self.livro.titulo}" para empréstimo.')
 
         super().save(*args, **kwargs)

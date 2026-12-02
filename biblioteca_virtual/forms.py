@@ -165,7 +165,7 @@ class EmprestimoForm(forms.ModelForm):
         if livros:
             indisponiveis = []
             for livro in livros:
-                if not livro.esta_disponivel():
+                if not livro.esta_disponivel:
                     indisponiveis.append(livro.titulo)
             
             if indisponiveis:

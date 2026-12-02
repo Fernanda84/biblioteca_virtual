@@ -1,0 +1,15 @@
+{% for livro in page_obj %}
+<tr id="card-livro-lista-{{ livro.id }}" data-card-livro-id="{{ livro.id }}">
+  <td>{{ livro.titulo }}</td>
+  <td>{{ livro.autor }}</td>
+  <td>{{ livro.editoras_str|default:"-" }}</td>
+  <td>{{ livro.get_genero_display }}</td>
+  <td>{% if livro.esta_disponivel %}<span id="badge-livro-{{ livro.id }}" class="badge bg-success">Disponível</span>{% else %}<span id="badge-livro-{{ livro.id }}" class="badge bg-danger">Emprestado</span>{% endif %}</td>
+  <td>
+    {% if livro.esta_disponivel and user.is_authenticated %}<button type="button" class="btn btn-sm btn-primary btn-emprestar" data-livro-id="{{ livro.id }}">Emprestar</button>{% elif livro.id in livros_devoluiveis_ids %}<button type="button" class="btn btn-sm btn-warning btn-devolver" data-livro-id="{{ livro.id }}">Devolver</button>{% endif %}
+    <button type="button" class="btn btn-sm btn-outline-secondary btn-detalhes" data-livro-id="{{ livro.id }}">Detalhes</button>
+    {% if user.is_staff or user.is_superuser or perms.biblioteca_virtual.change_livro %}<button type="button" class="btn btn-sm btn-outline-primary btn-editar-livro" data-livro-id="{{ livro.id }}">Editar</button>{% endif %}
+    {% if user.is_staff or user.is_superuser or perms.biblioteca_virtual.delete_livro %}<button type="button" class="btn btn-sm btn-outline-danger btn-excluir-livro" data-livro-id="{{ livro.id }}" data-livro-titulo="{{ livro.titulo }}">Excluir</button>{% endif %}
+  </td>
+</tr>
+{% empty %}<tr><td colspan="6" class="text-center">Nenhum livro encontrado com os filtros selecionados.</td></tr>{% endfor %}

@@ -1,7 +1,10 @@
 from django.shortcuts import render, redirect, get_object_or_404
+from django.template.loader import render_to_string
 from django.contrib.auth.decorators import login_required, permission_required, user_passes_test
 from django.contrib.auth import authenticate, login as auth_login, logout as auth_logout, get_user_model
-from django.http import HttpResponseRedirect  
+from django.http import HttpResponseRedirect, JsonResponse
+from django.views.decorators.http import require_GET, require_POST, require_http_methods
+from django.views.decorators.csrf import ensure_csrf_cookie
 from django.urls import reverse
 from django.contrib import messages
 from django.contrib.messages import get_messages
@@ -14,6 +17,14 @@ from datetime import date, timedelta
 import time 
 
 User = get_user_model()
+
+
+def _pode_editar_livro(user):
+    return user.is_staff or user.is_superuser or user.has_perm('biblioteca_virtual.change_livro')
+
+
+def _pode_excluir_livro(user):
+    return user.is_staff or user.is_superuser or user.has_perm('biblioteca_virtual.delete_livro')
 
 def index(request):
     if request.user.is_authenticated:
@@ -59,30 +70,199 @@ def logout_view(request):
     return redirect('index')
 
 @login_required
+@ensure_csrf_cookie
 def inicio(request):
-    termo_busca = request.GET.get('campo_pesquisa') 
-    livros = Livro.objects.all()
+    contexto = _contexto_livros(request)
+    return render(request, 'inicio.html', contexto)
 
-    if termo_busca:
-        termo_busca = termo_busca.strip()
-        
-        siglas_generos_encontrados = []
-        for sigla, nome_extenso in Livro.GENEROS.items():
-            if termo_busca.lower() in nome_extenso.lower():
-                siglas_generos_encontrados.append(sigla)
 
-        livros = Livro.objects.filter(
-            Q(titulo__icontains=termo_busca) |      
-            Q(autor__icontains=termo_busca) |        
-            Q(genero__in=siglas_generos_encontrados) 
+def _contexto_livros(request):
+    livros = Livro.objects.all().prefetch_related('editora').order_by('titulo', 'pk')
+    pesquisa = request.GET.get('q', '').strip()
+    if pesquisa:
+        generos = [codigo for codigo, nome in Livro._meta.get_field('genero').choices
+                   if pesquisa.casefold() in str(nome).casefold()]
+        livros = livros.filter(
+            Q(titulo__icontains=pesquisa) |
+            Q(autor__icontains=pesquisa) |
+            Q(genero__icontains=pesquisa) |
+            Q(genero__in=generos) |
+            Q(editora__editora__icontains=pesquisa)
+        ).distinct()
+
+    genero = request.GET.get('genero', '').strip()
+    if genero:
+        livros = livros.filter(genero=genero).distinct()
+
+    disponibilidade = request.GET.get('disponibilidade', '').strip()
+    ids_emprestados = Emprestimo.objects.filter(devolvido=False).values_list('livro_id', flat=True)
+    if disponibilidade == 'disponivel':
+        livros = livros.exclude(pk__in=ids_emprestados)
+    elif disponibilidade == 'emprestado':
+        livros = livros.filter(pk__in=ids_emprestados)
+
+    emprestimos_ativos = Emprestimo.objects.filter(devolvido=False)
+    if request.user.is_authenticated and not (request.user.is_staff or request.user.is_superuser):
+        emprestimos_ativos = emprestimos_ativos.filter(usuario=request.user)
+    livros_devoluiveis_ids = set(emprestimos_ativos.values_list('livro_id', flat=True))
+    paginator = Paginator(livros.distinct().order_by('titulo', 'pk'), 9)
+    page_obj = paginator.get_page(request.GET.get('page', 1))
+    return {
+        'page_obj': page_obj,
+        'livros_paginados': page_obj,
+        'livros_devoluiveis_ids': livros_devoluiveis_ids,
+        'generos': Livro._meta.get_field('genero').choices,
+        'classificacoes': Livro._meta.get_field('classificacao').choices,
+        'editoras': Livro._meta.get_field('editora').remote_field.model.objects.all(),
+        'ano_maximo': date.today().year + 1,
+        'has_next': page_obj.has_next(),
+        'next_page': page_obj.next_page_number() if page_obj.has_next() else None,
+        'total_encontrados': paginator.count,
+        'exibindo': page_obj.end_index(),
+        'filtros': {
+            'q': pesquisa,
+            'genero': genero,
+            'disponibilidade': disponibilidade,
+        },
+    }
+
+
+@login_required
+@require_GET
+def ajax_filtrar_livros(request):
+    contexto = _contexto_livros(request)
+    html = render_to_string('partials/_livros_grid.html', contexto, request=request)
+    html_lista = render_to_string('partials/_livros_list_rows.html', contexto, request=request)
+    return JsonResponse({
+        'html': html,
+        'html_lista': html_lista,
+        'has_next': contexto['has_next'],
+        'next_page': contexto['next_page'],
+        'total_encontrados': contexto['total_encontrados'],
+    })
+
+
+@login_required
+@require_POST
+def ajax_emprestar_livro(request, livro_id):
+    livro = get_object_or_404(Livro, pk=livro_id)
+    if not livro.esta_disponivel:
+        return JsonResponse({'sucesso': False, 'erro': 'Este livro já está emprestado.'}, status=409)
+    Emprestimo.objects.create(usuario=request.user, livro=livro, devolvido=False)
+    return JsonResponse({'sucesso': True, 'livro_id': livro.id})
+
+
+@login_required
+@require_POST
+def ajax_devolver_livro(request, livro_id):
+    livro = get_object_or_404(Livro, pk=livro_id)
+    emprestimo = Emprestimo.objects.filter(livro=livro, devolvido=False)
+    if not (request.user.is_staff or request.user.is_superuser):
+        emprestimo = emprestimo.filter(usuario=request.user)
+    emprestimo = emprestimo.order_by('-data', '-pk').first()
+    if emprestimo is None:
+        return JsonResponse(
+            {'sucesso': False, 'erro': 'Empréstimo ativo não encontrado.'},
+            status=400,
         )
+    emprestimo.devolvido = True
+    # data_devolucao é a data prevista no modelo, portanto deve ser preservada.
+    emprestimo.save(update_fields=['devolvido'])
+    return JsonResponse({'sucesso': True, 'livro_id': livro.id})
 
-    return render(request, 'inicio.html', {'livros': livros})
+
+@login_required
+@require_GET
+def ajax_detalhes_livro(request, livro_id):
+    livro = get_object_or_404(Livro.objects.prefetch_related('editora'), pk=livro_id)
+    emprestado_pelo_usuario = Emprestimo.objects.filter(
+        livro=livro, usuario=request.user, devolvido=False
+    ).exists()
+    return JsonResponse({
+        'id': livro.id,
+        'titulo': livro.titulo,
+        'autor': livro.autor,
+        'editoras': livro.editoras_str or '-',
+        'genero': livro.get_genero_display(),
+        'ano': livro.publicacao,
+        'isbn': livro.isbn,
+        'classificacao': livro.get_classificacao_display(),
+        'quantidade': livro.quantidade,
+        'sinopse': livro.sinopse or 'Sinopse não informada.',
+        'capa': request.build_absolute_uri(livro.capa.url) if livro.capa else '',
+        'disponivel': livro.esta_disponivel,
+        'emprestado_pelo_usuario': emprestado_pelo_usuario,
+    })
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def ajax_editar_livro(request, livro_id):
+    if not _pode_editar_livro(request.user):
+        return JsonResponse({'sucesso': False, 'erro': 'Permissão negada.'}, status=403)
+
+    livro = get_object_or_404(Livro.objects.prefetch_related('editora'), pk=livro_id)
+    if request.method == 'GET':
+        return JsonResponse({
+            'id': livro.id,
+            'titulo': livro.titulo,
+            'autor': livro.autor,
+            'editoras': list(livro.editora.values_list('id', flat=True)),
+            'isbn': livro.isbn,
+            'publicacao': livro.publicacao,
+            'classificacao': livro.classificacao,
+            'genero': livro.genero,
+            'sinopse': livro.sinopse or '',
+            'quantidade': livro.quantidade,
+            'capa': livro.capa.url if livro.capa else '',
+        })
+
+    form = LivroForm(request.POST, request.FILES, instance=livro)
+    if not form.is_valid():
+        return JsonResponse({
+            'sucesso': False,
+            'erro': 'Verifique os campos informados.',
+            'erros': form.errors.get_json_data(),
+        }, status=400)
+
+    livro = form.save()
+    return JsonResponse({
+        'sucesso': True,
+        'livro_id': livro.id,
+        'livro': {
+            'titulo': livro.titulo,
+            'autor': livro.autor,
+            'editoras': livro.editoras_str,
+            'genero': livro.get_genero_display(),
+            'publicacao': livro.publicacao,
+            'isbn': livro.isbn,
+            'classificacao': livro.get_classificacao_display(),
+            'quantidade': livro.quantidade,
+            'sinopse': livro.sinopse or '',
+            'capa': livro.capa.url if livro.capa else '',
+        },
+    })
+
+
+@login_required
+@require_POST
+def ajax_excluir_livro(request, livro_id):
+    if not _pode_excluir_livro(request.user):
+        return JsonResponse({'sucesso': False, 'erro': 'Permissão negada.'}, status=403)
+
+    livro = get_object_or_404(Livro, pk=livro_id)
+    if Emprestimo.objects.filter(livro=livro, devolvido=False).exists():
+        return JsonResponse({
+            'sucesso': False,
+            'erro': 'Não é possível excluir um livro que está emprestado no momento.',
+        }, status=400)
+    livro.delete()
+    return JsonResponse({'sucesso': True, 'livro_id': livro_id})
 
 def ajax_livros(request):
     time.sleep(2) 
     
-    livros_list = Livro.objects.all().select_related('autor', 'editora').order_by("titulo")
+    livros_list = Livro.objects.all().prefetch_related('editora').order_by("titulo")
     
     pesquisa = request.GET.get("q")
     if pesquisa:
@@ -91,28 +271,35 @@ def ajax_livros(request):
             Q(titulo__icontains=pesquisa) |
             Q(sinopse__icontains=pesquisa) |
             Q(genero__icontains=pesquisa) |
-            Q(editora__icontains=pesquisa)
+            Q(editora__editora__icontains=pesquisa)
         ).distinct()
-    
-    for livro in livros_list:
-        livro.disponivel = livro.esta_disponivel()
     
     paginator = Paginator(livros_list, 9)
     page_number = request.GET.get('page')
     livros_paginados = paginator.get_page(page_number)
     
-    return render(request, "partials/_livros_grid.html", {'livros_paginados': livros_paginados})
+    livros_devoluiveis_ids = set()
+    if request.user.is_authenticated:
+        emprestimos_ativos = Emprestimo.objects.filter(devolvido=False)
+        if not (request.user.is_staff or request.user.is_superuser):
+            emprestimos_ativos = emprestimos_ativos.filter(usuario=request.user)
+        livros_devoluiveis_ids = set(emprestimos_ativos.values_list('livro_id', flat=True))
+    return render(request, "partials/_livros_grid.html", {
+        'page_obj': livros_paginados,
+        'livros_paginados': livros_paginados,
+        'livros_devoluiveis_ids': livros_devoluiveis_ids,
+    })
 
 @login_required
 def detalhar_livro(request, id_livro):
     livro = get_object_or_404(Livro, pk=id_livro)
-    livro.disponivel = livro.esta_disponivel()
-    return render(request, "detalhar_livro.html", {"livro": libro})
+    livro.disponivel = livro.esta_disponivel
+    return render(request, "detalhar_livro.html", {"livro": livro})
 
 @login_required
 def ajax_detalhar_livro(request, id_livro):
     livro = get_object_or_404(Livro, pk=id_livro)
-    livro.disponivel = livro.esta_disponivel()
+    livro.disponivel = livro.esta_disponivel
     return render(request, "partials/_card_livro.html", {"livro": livro})
 
 
@@ -177,11 +364,11 @@ def deletar_livro(request, id_livro):
 def gerenciar_livros(request):
     livros = Livro.objects.all().order_by('titulo')
     total_livros = livros.count()
-    livros_disponiveis = sum(1 for livro in livros if livro.esta_disponivel())
+    livros_disponiveis = sum(1 for livro in livros if livro.esta_disponivel)
     livros_emprestados = total_livros - livros_disponiveis
     
     for livro in livros:
-        livro.disponivel = livro.esta_disponivel()
+        livro.disponivel = livro.esta_disponivel
     
     context = {
         "livros": livros,

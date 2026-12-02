@@ -1,0 +1,24 @@
+{% for livro in page_obj %}
+<div class="col" id="card-livro-{{ livro.id }}" data-card-livro-id="{{ livro.id }}">
+  <article class="card shadow-lg border-0 rounded-4 overflow-hidden h-100 hover-lift">
+    {% if livro.capa %}<img src="{{ livro.capa.url }}" class="card-img-top" alt="Capa de {{ livro.titulo }}" style="height: 200px; object-fit: cover;">{% endif %}
+    <div class="card-body">
+      <h5 class="card-title fw-bold">{{ livro.titulo }}</h5>
+      <p class="card-text text-muted">{{ livro.autor }}</p>
+      <p class="card-text text-muted">{{ livro.editoras_str|default:"-" }}</p>
+      {% if livro.esta_disponivel %}
+        <span id="badge-livro-{{ livro.id }}" class="badge bg-success">Disponível</span>
+        {% if user.is_authenticated %}<button type="button" class="btn btn-sm btn-primary btn-emprestar" data-livro-id="{{ livro.id }}">Emprestar</button>{% endif %}
+      {% else %}
+        <span id="badge-livro-{{ livro.id }}" class="badge bg-danger">Emprestado</span>
+        {% if livro.id in livros_devoluiveis_ids %}<button type="button" class="btn btn-sm btn-warning btn-devolver" data-livro-id="{{ livro.id }}">Devolver</button>{% endif %}
+      {% endif %}
+      <button type="button" class="btn btn-sm btn-outline-secondary btn-detalhes" data-livro-id="{{ livro.id }}">Detalhes</button>
+      {% if user.is_staff or user.is_superuser or perms.biblioteca_virtual.change_livro %}<button type="button" class="btn btn-sm btn-outline-primary btn-editar-livro" data-livro-id="{{ livro.id }}">Editar</button>{% endif %}
+      {% if user.is_staff or user.is_superuser or perms.biblioteca_virtual.delete_livro %}<button type="button" class="btn btn-sm btn-outline-danger btn-excluir-livro" data-livro-id="{{ livro.id }}" data-livro-titulo="{{ livro.titulo }}">Excluir</button>{% endif %}
+    </div>
+  </article>
+</div>
+{% empty %}
+<div class="col-12"><div class="alert alert-info text-center mb-0">Nenhum livro encontrado com os filtros selecionados.</div></div>
+{% endfor %}

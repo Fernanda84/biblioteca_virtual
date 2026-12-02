@@ -51,7 +51,13 @@ urlpatterns = [
     path('perfil/', views.perfil_usuario, name='perfil_usuario'),
     
     # Utilitários
+    path('ajax/emprestar/<int:livro_id>/', views.ajax_emprestar_livro, name='ajax_emprestar_livro'),
+    path('ajax/devolver/<int:livro_id>/', views.ajax_devolver_livro, name='ajax_devolver_livro'),
     path('ajax/livros/', views.ajax_livros, name='ajax_livros'),
+    path('ajax/filtrar-livros/', views.ajax_filtrar_livros, name='ajax_filtrar_livros'),
+    path('ajax/detalhes/<int:livro_id>/', views.ajax_detalhes_livro, name='ajax_detalhes_livro'),
+    path('ajax/editar/<int:livro_id>/', views.ajax_editar_livro, name='ajax_editar_livro'),
+    path('ajax/excluir/<int:livro_id>/', views.ajax_excluir_livro, name='ajax_excluir_livro'),
     path('ajax/mensagens/', views.ajax_mensagens, name='ajax_mensagens'),
     
     # Reset de senha (opcional)
